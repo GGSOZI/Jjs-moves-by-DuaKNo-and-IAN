@@ -9294,12 +9294,12 @@ local CONFIG = {
 	CursedDashDelay = 0.5,   -- the dash starts this many seconds after you press it
 	CursedDashTime = 0.17,    -- duracao do dash (mais longo = mais suave, menos teleporte)
 	CursedDashMax = 28,       -- maximo de studs do dash
-	CursedHoldDist = 3.2,    -- o alvo fica a essa distancia na sua frente
+	CursedHoldDist = 3.4,    -- o alvo fica a essa distancia na sua frente
 	CursedGrabAt = 0.64,     -- segundo em que agarra
 	CursedHoldTime = 3.1,    -- segundo em que solta (na sua frente, sem ragdoll)
 	CursedIdleDash = 20,      -- sem alvo: quantos studs ele avanca pra frente
 	CursedIdleDashTime = 0.18, -- sem alvo: duracao desse avanco
-	CursedAdvanceSpeed = 18,  -- com alvo: studs/s que ele continua andando pra frente enquanto bate (0 = fica parado)
+	CursedAdvanceSpeed = 9.4,  -- com alvo: studs/s que ele continua andando pra frente enquanto bate (0 = fica parado)
 	CursedAdvanceStop = 0.4, -- com alvo: para de avancar X s antes de soltar
 	DashM1Lead = 0.12,       -- dash M1: o soco sai nos ultimos X segundos do dash
 
@@ -24177,7 +24177,7 @@ local function cancelAll()
 end
 
 local function actionBusy()
-	return current ~= nil and current.layer == "action"
+	return (current ~= nil and current.layer == "action") or os.clock() < (state.hurtUntil or 0) -- hit by an ability = no attacking
 end
 
 local function refreshAir()
@@ -29073,6 +29073,7 @@ end
 			local push = flat.Magnitude > 0.01 and flat.Unit or al
 			local big = (kind == "AirM1" or kind == "BlackFlash" or ev.idx == 4)
 			cancelAll()
+			state.hurtUntil = os.clock() + 0.45
 			state.punchLockedUntil = os.clock() + 0.35
 			playSoundAt(root, big and HIT_SFX.Hit4 or HIT_SFX.Hit3)
 			kickCamera(big and 0.8 or 0.4)
@@ -29650,15 +29651,23 @@ end
 	                  events = { hakariFx = function(ev) end } })
 	  state.reg.send("hakariFx", { x = 1 })   -- send your own event to nearby players with the script ]==]
 	---------------------------------------------------------------------
-	local PG = { grab = nil }
+		local function myRig() -- reanimate-safe: the real rig can report Health 0 / another RigType, so fall back to the body parts
+		local c, h, r = getRig()
+		if r then return c, h, r end
+		c = lp.Character
+		r = c and bodyOf(c)
+		if not r then return end
+		return c, (c:FindFirstChildOfClass("Humanoid") or state.stubHum(c)), r
+	end
+local PG = { grab = nil }
 	state.reg = { prefixes = { "Gojo" }, moves = {}, events = {}, grabUntil = 0, zones = {
 		RapidPunches = { delay = 0.5, len = 22, rad = 7, kb = 0.6, hit = 2 },
 		TwoFoldKick = { delay = 0.35, len = 9, rad = 6, kb = 1.1, hit = 3 },
-		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 1.8, hit = 4 },
-		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.5, hit = 1 },
-		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.6, hit = 1 },
-		RedMax = { delay = 0.4, len = 160, rad = 8, kb = 2, hit = 4 },
-		HollowPurple = { delay = 0.9, len = 380, rad = 9, kb = 2.5, hit = 4 },
+		ReversalRed = { delay = 0.9, len = 40, rad = 13, kb = 2.2, hit = 4 },
+		LapseBlue = { delay = 0.7, len = 14, rad = 10, kb = 0.3, hit = 1, pull = true, pullDist = 6 },
+		BlueMax = { delay = 0.5, len = 45, rad = 14, kb = 0.3, hit = 1, pull = true, pullDist = 8 },
+		RedMax = { delay = 0.4, len = 160, rad = 8, kb = 3.5, hit = 4 },
+		HollowPurple = { delay = 0.2, speed = 190, len = 380, rad = 9, kb = 4.5, hit = 4 },
 	} }
 	state.reg.anim = function(name)
 		if type(name) ~= "string" then return nil end
@@ -29688,7 +29697,7 @@ end
 		return (p - (a + ab * t)).Magnitude
 	end
 	PG.knock = function(from, z)
-		local _, hum, root = getRig()
+		local _, hum, root = myRig()
 		if not root or not hum or hum.Health <= 0 or not from then return end
 		local now = os.clock()
 		if now < (state.reg.grabUntil or 0) or now < (PG.knockEnd or 0) then return end
@@ -29696,12 +29705,26 @@ end
 		local to = root.Position - from
 		local flat = Vector3.new(to.X, 0, to.Z)
 		local push = flat.Magnitude > 0.05 and flat.Unit or -root.CFrame.LookVector
+		if z and z.dir and Vector3.new(z.dir.X, 0, z.dir.Z).Magnitude > 0.05 then push = Vector3.new(z.dir.X, 0, z.dir.Z).Unit end -- projectile: pushed the way it flies
 		if overlay.blocking then playSoundAt(root, BLOCK_SFX[math.random(#BLOCK_SFX)]) kickCamera(0.3) return end
 		cancelAll()
 		playSoundAt(root, HIT_SFX.Hit4)
 		kickCamera(0.6)
+		state.hurtUntil = now + 0.55 -- can not attack / use abilities while being hit by an ability
 		local kb = CONFIG.Knockback * ((z and z.kb) or 1)
 		pcall(function() root.AssemblyLinearVelocity = push * kb + Vector3.new(0, CONFIG.Knockback * 0.35, 0) end)
+		if z and z.pull and z.look then -- Lapse Blue style: pulled to the orb instead of pushed away
+			local pp = from + Vector3.new(z.look.X, 0, z.look.Z) * (z.pullDist or 6) + Vector3.new(0, 2, 0)
+			task.spawn(function()
+				local t0 = os.clock()
+				while os.clock() - t0 < 0.7 and root.Parent do
+					local d = pp - root.Position
+					if d.Magnitude < 3 then break end
+					pcall(function() root.AssemblyLinearVelocity = d.Unit * math.min(95, 20 + d.Magnitude * 6) end)
+					RunService.Heartbeat:Wait()
+				end
+			end)
+		end
 		local nh = "NpcHit" .. math.clamp((z and z.hit) or 3, 1, 4)
 		if not play(nh, function() refreshAir() end, "action") then playNpcAnim(lp.Character, nh) end
 	end
@@ -29710,13 +29733,17 @@ end
 		if not z or ev.m == 1 or not ev.ox then return end
 		local a = Vector3.new(ev.ox, ev.oy, ev.oz)
 		local b = a + Vector3.new(ev.lx or 0, 0, ev.lz or 0) * z.len
-		task.delay(z.delay, function()
-			local _, _, mr = getRig()
-			if mr and PG.segDist(mr.Position, a, b) <= z.rad then PG.knock(a, z) end
+		local zz = setmetatable({ look = Vector3.new(ev.lx or 0, 0, ev.lz or 0) }, { __index = z })
+		local dly = z.delay
+		local _, _, r0 = myRig()
+		if z.speed and r0 then dly = dly + (r0.Position - a).Magnitude / z.speed end -- projectile: arrives later
+		task.delay(dly, function()
+			local _, _, mr = myRig()
+			if mr and PG.segDist(mr.Position, a, b) <= z.rad then PG.knock(a, zz) end
 		end)
 	end
 	PG.onGrab = function(ev)
-		local _, hum, root = getRig()
+		local _, hum, root = myRig()
 		local _, _, ar = plrChar(ev.from)
 		if not root or not hum or hum.Health <= 0 or not ar or type(ev.c) ~= "table" or #ev.c < 12 then return end
 		local g = PG.grab
@@ -29727,6 +29754,7 @@ end
 			pcall(function() hum.PlatformStand = true end)
 		end
 		g.rel, g.last = CFrame.new(table.unpack(ev.c)), os.clock()
+		state.hurtUntil = os.clock() + 0.8
 		state.reg.grabUntil = os.clock() + 1
 	end
 	PG.stop = function(vel, rag)
@@ -29734,7 +29762,7 @@ end
 		if not g then return end
 		PG.grab = nil
 		pcall(state.ncRelease, g.nc)
-		local _, hum, root = getRig()
+		local _, hum, root = myRig()
 		if not root or not hum then return end
 		pcall(function() hum.PlatformStand = false end)
 		pcall(function()
@@ -29755,10 +29783,11 @@ end
 			pcall(function() hum:ChangeState(hum.FloorMaterial ~= Enum.Material.Air and Enum.HumanoidStateType.Running or Enum.HumanoidStateType.Freefall) end)
 		end
 		state.reg.grabUntil = os.clock() + 0.3
+		state.hurtUntil = os.clock() + 0.4
 	end
 	PG.onEnd = function(ev)
 		local vel = type(ev.v) == "table" and Vector3.new(ev.v[1], ev.v[2], ev.v[3]) or nil
-		local _, _, root = getRig()
+		local _, _, root = myRig()
 		if vel and root then
 			playSoundAt(root, HIT_SFX.Hit4)
 			kickCamera(0.8)
@@ -29767,7 +29796,7 @@ end
 		if PG.grab then PG.stop(vel, ev.rag) end
 	end
 	PG.onAnim = function(ev)
-		local _, _, root = getRig()
+		local _, _, root = myRig()
 		local n = ev.name
 		if type(n) ~= "string" or not string.match(n, "^NpcHit%d$") or not root then return end
 		if not play(n, function() refreshAir() end, "action") then playNpcAnim(lp.Character, n) end
@@ -29777,7 +29806,7 @@ end
 	track(RunService.Heartbeat:Connect(function()
 		local g = PG.grab
 		if not g then return end
-		local _, hum, root = getRig()
+		local _, hum, root = myRig()
 		local _, _, ar = plrChar(g.from)
 		if not root or not ar or not root.Parent or g.char ~= lp.Character or os.clock() - g.last > 0.7 then PG.stop() return end
 		for p in pairs(g.nc or {}) do if p.Parent then p.CanCollide = false end end
@@ -29808,13 +29837,13 @@ end
 		if ev.t == "hit" then onHit(ev)
 		elseif ev.t == "res" then onRes(ev)
 		elseif ev.t == "anim" then onAnim(ev)
-		elseif ev.t == "manji" then onManji(ev)
-		elseif ev.t == "crush" then onCrush(ev)
-		elseif ev.t == "cursed" then onCursed(ev)
+		elseif ev.t == "manji" then state.hurtUntil = os.clock() + 1 onManji(ev)
+		elseif ev.t == "crush" then state.hurtUntil = os.clock() + 3 onCrush(ev)
+		elseif ev.t == "cursed" then state.hurtUntil = os.clock() + (ev.dur or 3) onCursed(ev)
 		elseif ev.t == "impact" then onImpact(ev)
 		elseif ev.t == "domain" and PVP.onDomain then PVP.onDomain(ev)
-		elseif ev.t == "fuga" then onFuga(ev)
-		elseif ev.t == "rush" then onRush(ev)
+		elseif ev.t == "fuga" then state.hurtUntil = os.clock() + 2 onFuga(ev)
+		elseif ev.t == "rush" then state.hurtUntil = os.clock() + 1.5 onRush(ev)
 		elseif ev.t == "animstop" then state.net.animstop(ev)
 		elseif ev.t == "npc" then state.net.npc(ev)
 		elseif ev.t == "npcend" then state.net.npcend(ev)
