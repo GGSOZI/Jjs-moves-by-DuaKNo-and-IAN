@@ -9247,8 +9247,9 @@ local CONFIG = {
 	SlamSpeed = 110,         -- velocidade com que o M1 do ar joga o NPC no chao
 	LagReduce = true,        -- reduz lag SEM mexer no tamanho/quantidade das particulas: luzes dos efeitos sem sombra; com FPS baixo nao desenha efeitos de jogadores longe
 	LagFps = 40,             -- abaixo desse FPS o modo anti-lag liga sozinho
-	GroundFx = false,        -- pedrinhas / poeira / pedacos de chao que o SCRIPT cria no impacto de M1 e nas batidas no chao (true = liga de volta)
-	Pebbles = 16,            -- pedrinhas que voam quando o NPC bate no chao (0 = desliga)
+	GroundFx = true,         -- poeira/onda do impacto + pouco entulho nas batidas no chao (false = desliga tudo)
+	SlamChunks = 4,          -- pedacos de chao que sobem nas batidas (antes 14)        -- pedrinhas / poeira / pedacos de chao que o SCRIPT cria no impacto de M1 e nas batidas no chao (true = liga de volta)
+	Pebbles = 4,            -- pedrinhas que voam quando o NPC bate no chao (0 = desliga)
 	CameraFollow = true,     -- camera segue a cabeca (balanco das anims)
 	CameraFollowStrength = 1,
 	CameraShake = 1,         -- tremida ao correr / impactos (0 = sem tremida)
@@ -23917,9 +23918,11 @@ local function fxSetProps(inst, props)
 end
 
 local function spawnFx(e, char, root)
+	if e.class == "Sparkles" then return end -- Sparkles removed everywhere
 	if e.kind == "obj" then -- peca recriada (ex: Shock do impacto)
 		for _, d in ipairs((e.spec and e.spec.parts) or {}) do
 			pcall(function()
+				if d.cls == "Sparkles" then return end
 				local o = Instance.new(d.cls)
 				for _, kv in ipairs(d.props) do pcall(function() o[kv[1]] = kv[2] end) end
 				if d.cls == "MeshPart" and (o.MeshId == nil or o.MeshId == "") then o:Destroy() return end
@@ -24790,7 +24793,7 @@ local function breakGround(r, scale)
 	local col, mat = groundColor(r)
 	local base = state.gfx.base(r)
 	local up = base.UpVector
-	local n = math.floor(14 * s + 0.5)
+	local n = math.floor((CONFIG.SlamChunks or 4) * s + 0.5)
 	for i = 1, n do
 		local big = (i % 3 == 0)
 		local sz = (big and rng:NextNumber(1.1, 2.2) or rng:NextNumber(0.45, 1.0)) * math.sqrt(s)
