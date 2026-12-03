@@ -23917,6 +23917,31 @@ local function fxSetProps(inst, props)
 	end
 end
 
+state.hitPE = function(part) -- the "Hit" flash particle emitter (same one as the recorded Hit effects), emitted ON the target
+	if not part or not part.Parent then return end
+	pcall(function()
+		local att = Instance.new("Attachment")
+		att.Parent = part
+		local pe = Instance.new("ParticleEmitter")
+		pe.Name = "Hit"
+		pe.Texture = "rbxassetid://8303971558"
+		pe.Lifetime = NumberRange.new(0.15, 0.15)
+		pe.Speed = NumberRange.new(0, 0)
+		pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0, 0), NumberSequenceKeypoint.new(1, 8, 0) })
+		pe.Color = ColorSequence.new(Color3.new(1, 1, 1))
+		pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0, 0), NumberSequenceKeypoint.new(1, 1, 0) })
+		pe.Rotation = NumberRange.new(0, 360)
+		pe.SpreadAngle = Vector2.new(0, 0)
+		pe.LightEmission = 0
+		pe.LightInfluence = 0
+		pe.LockedToPart = false
+		pe.Orientation = Enum.ParticleOrientation.FacingCamera
+		pe.Enabled = false
+		pe.Parent = att
+		pe:Emit(15)
+		Debris:AddItem(att, 0.9)
+	end)
+end
 local function spawnFx(e, char, root)
 	if e.class == "Sparkles" then return end -- Sparkles removed everywhere
 	if e.kind == "obj" then -- peca recriada (ex: Shock do impacto)
@@ -26140,6 +26165,7 @@ local function runCursed(cur, root, tpart, tmodel, tplayer)
 			local idx = CURSED_IDX[nextHit]
 			nextHit += 1
 			playNpcAnim(tmodel, "NpcHit" .. idx)
+			state.hitPE(tpart) -- Hit particle on the target of every Cursed Strikes hit
 			kickCamera(idx == 4 and 1.0 or 0.35)
 			-- a barra sobe a cada pancada que acerta (10-12%)
 			if state.ultGain then
@@ -29314,6 +29340,7 @@ end
 				hitI += 1
 				if idx then
 					if not play("NpcHit" .. idx, function() refreshAir() end, "action") then playNpcAnim(char, "NpcHit" .. idx) end
+					state.hitPE(bodyOf(char)) -- Hit particle on the one being hit
 				end
 				kickCamera(idx == 4 and 1.0 or 0.35)
 			end
