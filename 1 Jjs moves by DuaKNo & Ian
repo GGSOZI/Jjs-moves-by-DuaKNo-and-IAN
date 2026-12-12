@@ -9238,7 +9238,7 @@ local CONFIG = {
 	Damage = true,
 	NpcDamageMult = 1,       -- multiplicador de dano nos NPCs (1 = normal, 2 = dobro, 0.5 = metade; 100 = mata em 1 hit)
 	DamageValues = { M1 = 10, DashM1 = 18, AirM1 = 25, BlackFlash = 100, Manji = 40, Crush = 30, CursedHit = 10, Rush = 60 },
-	DomainDuration = 19, DomainRadius = 40, DomainPullRange = 70, DomainHitsPerSec = 6, DomainDamage = 20 / 6, DomainCooldown = 25,
+	DomainDuration = 19, DomainRadius = 40, DomainPullRange = 40, DomainViewRange = 120, UltMarkers = true, DomainHitsPerSec = 6, DomainDamage = 20 / 6, DomainCooldown = 25,
 	DomainShatterAt = 17, DomainShrineAt = 4.5, DomainShrineRise = 7, DomainBlack = true, DomainSlashScale = 0.6,
 	DomainShrineMesh = "", DomainShrineTexture = "", UltAuraDensity = 0.3,
 	HitRange = 4.5,            -- alcance dos socos (studs)
@@ -27480,7 +27480,7 @@ do
 			if not viewer then
 				local vc = lp.Character
 				local vr = vc and bodyOf(vc)
-				viewer = vr ~= nil and Vector3.new(vr.Position.X - center.X, 0, vr.Position.Z - center.Z).Magnitude <= (CONFIG.DomainPullRange or 70)
+				viewer = vr ~= nil and Vector3.new(vr.Position.X - center.X, 0, vr.Position.Z - center.Z).Magnitude <= (CONFIG.DomainViewRange or 120)
 			end
 			local folder = Instance.new("Folder")
 			folder.Name = "YujiDomain"
@@ -27742,9 +27742,34 @@ do
 				d.Size = full * 0.05
 				TweenService:Create(d, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = full }):Play()
 				if not viewer then return end
-				if CONFIG.DomainBlack then saved = blackout(center, RAD, exclude) blackFloor() blackTerrain() end
-				state.shake(2, 0.6)
-				kickCamera(1.5)
+				-- v2: the world only turns black for who is INSIDE the dome (checked every 0.15s: it comes back when you leave, goes black when you enter)
+				if CONFIG.DomainBlack then
+					task.spawn(function()
+						local blackOn = false
+						while live and os.clock() - t0 < shatter do
+							local lc2 = lp.Character
+							local lr2 = lc2 and bodyOf(lc2)
+							local inside = lr2 ~= nil and Vector3.new(lr2.Position.X - center.X, 0, lr2.Position.Z - center.Z).Magnitude <= RAD + 1
+							if inside and not blackOn then
+								blackOn = true
+								saved = blackout(center, RAD, exclude)
+								blackFloor()
+								blackTerrain()
+							elseif not inside and blackOn then
+								blackOn = false
+								restore()
+							end
+							task.wait(0.15)
+						end
+					end)
+				end
+				do
+					local lr0 = lp.Character and bodyOf(lp.Character)
+					if lr0 and (lr0.Position - center).Magnitude <= RAD + 15 then
+						state.shake(2, 0.6)
+						kickCamera(1.5)
+					end
+				end
 				for _, v in ipairs(victims(center, RAD, srcChar)) do inside0[v.model] = true end
 				local lc = lp.Character
 				local lr = lc and bodyOf(lc)
@@ -28002,6 +28027,7 @@ do
 		if not ult.active then return end
 		ult.active = false
 		state.ultOn = false
+		if PVP.ultState then pcall(PVP.ultState, false, CONFIG.UltName or "King of Curses") end
 		ult.charge, ult.shown = 0, 0
 		if ult.diedConn then ult.diedConn:Disconnect() ult.diedConn = nil end
 		if ult.charConn then ult.charConn:Disconnect() ult.charConn = nil end
@@ -28054,6 +28080,7 @@ do
 		ult.activeTotal = CONFIG.UltDuration
 		ult.activeEnd = os.clock() + CONFIG.UltDuration
 		state.ultOn = true
+		if PVP.ultState then pcall(PVP.ultState, true, CONFIG.UltName or "King of Curses", CONFIG.UltDuration) end
 		cancelAll()
 		overlay.blocking = false
 		boostFor(4)
@@ -29888,6 +29915,21 @@ local PG = { grab = nil }
 		if hum then hum.Jump = false end
 	end))
 
+	-- v2: visuals of the OTHER movesets live in a shared module (one file for every moveset). Change MODULE_URL if you move it.
+	-- If it cannot load, this script still works normally, it just will not show the other movesets' code-built effects.
+	do
+		local MODULE_URL = "https://raw.githubusercontent.com/GGSOZI/Jjs-gojo-DuaKNo/main/Moveset_Visuals.lua"
+		local okM, modFn = pcall(function() return loadstring(game:HttpGet(MODULE_URL))() end)
+		if okM and type(modFn) == "function" then
+			local okI, errI = pcall(modFn, { CONFIG = CONFIG, state = state, PVP = PVP, lp = lp, Players = Players, RunService = RunService, Debris = Debris,
+				SoundService = SoundService, plrChar = plrChar, bodyPart = bodyPart, post = post, peerNear = peerNear, spawnFx = spawnFx,
+				ANIMS = ANIMS, kickCamera = kickCamera, groundBurst = groundBurst, isGojo = false })
+			if not okI then warn("[Moveset_Visuals] " .. tostring(errI)) end
+		else
+			warn("[Moveset_Visuals] could not load the shared module: other movesets' effects will not show")
+		end
+	end
+
 	local function handle(ev)
 		if ev.from == me then return end
 		peers[ev.from] = os.clock()
@@ -29922,7 +29964,7 @@ local PG = { grab = nil }
 		elseif ev.t == "aura" then state.net.aura(ev)
 		elseif ev.t == "boom" then state.net.boom(ev)
 		elseif ev.t == "fugafx" then state.net.fugafx(ev)
-		elseif ev.t == "g" then PG.onG(ev)
+		elseif ev.t == "g" then PG.onG(ev) if state.gojoVis then pcall(state.gojoVis, ev) end
 		elseif ev.t == "pgrab" then PG.onGrab(ev)
 		elseif ev.t == "pgrabend" then PG.onEnd(ev)
 		elseif ev.t == "panim" then PG.onAnim(ev)
@@ -30070,7 +30112,9 @@ local PG = { grab = nil }
 		alive = false
 		PVP.send, PVP.anim, PVP.crush, PVP.crushPlayer, PVP.cursed, PVP.cursedPlayer = nil, nil, nil, nil, nil, nil
 		PVP.fuga, PVP.rush, PVP.isPeer, PVP.aura, PVP.boom, PVP.fugaFx, PVP.impact = nil, nil, nil, nil, nil, nil, nil
-		PVP.domain, PVP.onDomain = nil, nil
+		if _G.YujiDomainStop then pcall(_G.YujiDomainStop) end -- v2: give the world its colors back if the script is cleared mid-domain
+		if PVP.marksClear then pcall(PVP.marksClear) end
+		PVP.domain, PVP.onDomain, PVP.ultState, PVP.marksClear = nil, nil, nil, nil
 		state.npcOut, state.npcAnimOut, state.npcRagOut = nil, nil, nil
 		genv.YujiPvpStop = nil
 	end
